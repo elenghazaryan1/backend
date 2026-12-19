@@ -1,8 +1,16 @@
 // lib/mini-express.js: YOUR framework. Only node: built-in modules are allowed.
 import http from "node:http";
 import path from "node:path";
+import fs from "node:fs/promises";
 
 const methods = ["get", "post", "put", "patch", "delete"];
+function createRouter() {
+  const router = miniExpress();
+
+  router.isRouter = true;
+
+  return router;
+}
 export default function miniExpress() {
   const stack = [];
 
@@ -11,9 +19,6 @@ export default function miniExpress() {
     const patternParts = pattern.split("/").filter(Boolean);
     const pathParts = pathname.split("/").filter(Boolean);
 
-    // if (exact && pathParts.length !== patternParts.length) return null;
-    // if (!exact && pathParts.length !== patternParts.length) return null;
-    // if (!exact && pathParts.length === patternParts.length) return null;
     if (exact && pathParts.length !== patternParts.length) return null;
 
     if (!exact && pathParts.length < patternParts.length) return null;
@@ -64,6 +69,16 @@ export default function miniExpress() {
     res.set = (name, value) => {
       res.setHeader(name, value);
       return res;
+    };
+
+    res.redirect = (url, status = 302) => {
+      if (typeof url === "number") {
+        [url, status] = [status, url];
+      }
+
+      res.statusCode = status;
+      res.setHeader("Location", url);
+      res.end();
     };
 
     const url = new URL(req.url, "http://localhost");
@@ -146,6 +161,7 @@ export default function miniExpress() {
 
   app.use = (pathOrHandler, ...handlers) => {
     let path = "/";
+
     if (typeof pathOrHandler === "string") {
       path = pathOrHandler;
     } else {
@@ -153,12 +169,39 @@ export default function miniExpress() {
     }
 
     for (const handler of handlers) {
-      stack.push({ method: null, path, exact: false, handler });
+      if (handler.isRouter) {
+        for (const layer of handler._stack) {
+          const mountPath = path === "/" ? "" : path;
+          const routerPath = layer.path === "/" ? "" : layer.path;
+          const fullPath = mountPath + routerPath || "/";
+
+          stack.push({
+            method: layer.method,
+            path: fullPath,
+            exact: layer.exact,
+            handler: (req, res, next) => {
+              const originalPath = req.path;
+              req.path = originalPath.slice(mountPath.length) || "/";
+
+              return layer.handler(req, res, (err) => {
+                req.path = originalPath;
+                next(err);
+              });
+            },
+          });
+        }
+      } else {
+        stack.push({
+          method: null,
+          path,
+          exact: false,
+          handler,
+        });
+      }
     }
 
     return app;
   };
-
   for (const method of methods) {
     app[method] = (path, ...handlers) => {
       for (const handler of handlers) {
@@ -169,14 +212,19 @@ export default function miniExpress() {
           handler,
         });
       }
+
       return app;
     };
   }
 
   app.listen = (...args) => http.createServer(app).listen(...args);
 
+  app._stack = stack;
+
   return app;
 }
+
+miniExpress.Router = createRouter;
 
 // TODO Level 5: built-in JSON body parser
 miniExpress.json = (options = {}) => {
@@ -214,6 +262,61 @@ miniExpress.json = (options = {}) => {
       const error = new Error("Invalid JSON");
       error.status = 400;
       next(error);
+    }
+  };
+};
+miniExpress.static = (root) => {
+  const absoluteRoot = path.resolve(root);
+
+  return async (req, res, next) => {
+    let filePath;
+
+    try {
+      const requestedPath = decodeURIComponent(req.path);
+
+      const relativePath =
+        requestedPath === "/" ? "index.html" : requestedPath.slice(1);
+
+      filePath = path.resolve(absoluteRoot, relativePath);
+
+      if (
+        filePath !== absoluteRoot &&
+        !filePath.startsWith(absoluteRoot + path.sep)
+      ) {
+        return next();
+      }
+      const extension = path.extname(filePath).toLowerCase();
+
+      const contentTypes = {
+        ".html": "text/html; charset=utf-8",
+        ".css": "text/css; charset=utf8",
+        ".json": "application/json; chharset=utf-8",
+        ".js": "text/javascript; charset=utf-8",
+        ".txt": "text/plain; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".png": "image/png",
+        ".jpg": "image/jpg",
+        ".jpeg": "image/jpeg",
+      };
+
+      res.setHeader(
+        "Content-Type",
+        contentTypes[extension] || "application/octet-stream",
+      );
+
+      try {
+        const content = await fs.readFile(filePath);
+
+        res.send(content);
+      } catch (err) {
+        if (err.code === "ENOENT" || err.code === "EISDIR") {
+          return next();
+        }
+
+        next(err);
+      }
+    } catch {
+      return next();
     }
   };
 };
