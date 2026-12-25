@@ -2,8 +2,8 @@
   "name": "shop-api",
   "version": "1.0.0",
   "scripts": {
-    "dev": "node --watch --env-file=.env src/index.js",
-    "start": "node src/index.js",
+    "dev": "node --watch --env-file=.env server.js",
+    "start": "node server.js",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "postinstall": "prisma generate"
