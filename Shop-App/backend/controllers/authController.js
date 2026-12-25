@@ -1,6 +1,6 @@
-const bcrypt = require('bcryptjs');
+const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const prisma = require('../prisma');
+const prisma = require("../prisma");
 
 exports.register = async (req, res) => {
   const { name, email, password } = req.body || {};

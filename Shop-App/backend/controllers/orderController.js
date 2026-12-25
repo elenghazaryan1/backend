@@ -1,4 +1,4 @@
-const prisma = require('../prisma');
+const prisma = require("../prisma");
 
 exports.createOrder = async (req, res) => {
   const { productId, quantity } = req.body || {};

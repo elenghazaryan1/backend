@@ -1,4 +1,4 @@
-const prisma = require('../prisma');
+const prisma = require("../prisma");
 
 function readProduct(body = {}) {
   const { name, description, price, stock } = body;
